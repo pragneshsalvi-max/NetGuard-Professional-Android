@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'NetGuard-Professional-Source.zip'
+      - 'NetGuard_Professional_Android_Integrated_Source-1.zip'
       - '.github/workflows/android-build.yml'
 
 permissions:
@@ -22,9 +22,9 @@ jobs:
 
       - name: Extract NetGuard source
         run: |
-          test -f NetGuard-Professional-Source.zip
+          test -f NetGuard_Professional_Android_Integrated_Source-1.zip
           mkdir -p project
-          unzip -q NetGuard-Professional-Source.zip -d project
+          unzip -q NetGuard_Professional_Android_Integrated_Source-1.zip -d project
           test -f project/go.mod
           test -f project/android/app/build.gradle.kts
 
