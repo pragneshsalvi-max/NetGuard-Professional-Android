@@ -20,13 +20,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract NetGuard source
+      
+      - name: Locate and extract NetGuard source
         run: |
-          test -f NetGuard_Professional_Android_Integrated_Source-1.zip
+          echo "Repository files:"
+          find . -maxdepth 4 -type f -print
+
+          ZIP="$(find . -maxdepth 4 -type f -iname '*.zip' | head -n 1)"
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No ZIP archive found in repository."
+            exit 1
+          fi
+
+          echo "Using source archive: $ZIP"
+
           mkdir -p project
-          unzip -q NetGuard_Professional_Android_Integrated_Source-1.zip -d project
+          unzip -q "$ZIP" -d project
+
+          echo "Extracted project files:"
+          find project -maxdepth 3 -type f | head -100
+
           test -f project/go.mod
           test -f project/android/app/build.gradle.kts
+
 
       - name: Set up Java
         uses: actions/setup-java@v4
