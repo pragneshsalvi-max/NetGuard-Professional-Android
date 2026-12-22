@@ -21,28 +21,30 @@ jobs:
         uses: actions/checkout@v4
 
       
+      
       - name: Locate and extract NetGuard source
+        id: source
+        shell: bash
         run: |
-          echo "Repository files:"
-          find . -maxdepth 4 -type f -print
+          set -e
 
           ZIP="$(find . -maxdepth 4 -type f -iname '*.zip' | head -n 1)"
-
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: No ZIP archive found in repository."
-            exit 1
-          fi
-
-          echo "Using source archive: $ZIP"
+          test -n "$ZIP"
 
           mkdir -p project
           unzip -q "$ZIP" -d project
 
-          echo "Extracted project files:"
-          find project -maxdepth 3 -type f | head -100
+          ROOT="$(dirname "$(find project -type f -name go.mod -print -quit)")"
 
-          test -f project/go.mod
-          test -f project/android/app/build.gradle.kts
+          if [ -z "$ROOT" ] || [ ! -f "$ROOT/android/app/build.gradle.kts" ]; then
+            echo "ERROR: NetGuard project root not found."
+            find project -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+          echo "Found project at: $ROOT"
+
 
 
       - name: Set up Java
@@ -74,7 +76,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Generate Go Android library
-        working-directory: project
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           go mod download
           go get golang.org/x/mobile@latest
@@ -99,7 +101,7 @@ jobs:
             ./mobile
 
       - name: Verify Go Java binding
-        working-directory: project
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           test -s android/app/libs/netguard.aar
 
@@ -125,7 +127,7 @@ jobs:
             android/app/src/main/java/com/netguard/app/MainActivity.kt
 
       - name: Build Android APK
-        working-directory: project
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           gradle -p android --no-daemon --stacktrace assembleDebug
 
