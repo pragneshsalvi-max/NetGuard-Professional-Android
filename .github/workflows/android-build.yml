@@ -1,0 +1,121 @@
+
+name: NetGuard Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'NetGuard-Professional-Source.zip'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract NetGuard source
+        run: |
+          test -f NetGuard-Professional-Source.zip
+          mkdir -p project
+          unzip -q NetGuard-Professional-Source.zip -d project
+          test -f project/go.mod
+          test -f project/android/app/build.gradle.kts
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Go Android library
+        working-directory: project
+        run: |
+          go mod download
+          go get golang.org/x/mobile@latest
+
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+          export PATH="$(go env GOPATH)/bin:$PATH"
+
+          gomobile init
+
+          mkdir -p android/app/libs
+
+          gomobile bind \
+            -v \
+            -target=android/arm64 \
+            -androidapi=26 \
+            -javapkg=netguard \
+            -o android/app/libs/netguard.aar \
+            ./mobile
+
+      - name: Verify Go Java binding
+        working-directory: project
+        run: |
+          test -s android/app/libs/netguard.aar
+
+          unzip -p android/app/libs/netguard.aar classes.jar > /tmp/netguard-classes.jar
+
+          MOBILE_CLASS="$(jar tf /tmp/netguard-classes.jar | grep -E '(^|/)Mobile.class$' | head -n 1)"
+
+          if [ -z "$MOBILE_CLASS" ]; then
+            echo "Mobile Java binding was not generated."
+            jar tf /tmp/netguard-classes.jar
+            exit 1
+          fi
+
+          JAVA_PACKAGE="${MOBILE_CLASS%/Mobile.class}"
+          JAVA_PACKAGE="$(printf '%s' "$JAVA_PACKAGE" | tr '/' '.')"
+
+          echo "Generated Java package: $JAVA_PACKAGE"
+
+          sed -i "s/^import mobile.Mobile$/import ${JAVA_PACKAGE}.Mobile/" \
+            android/app/src/main/java/com/netguard/app/MainActivity.kt
+
+          grep '^import .*Mobile$' \
+            android/app/src/main/java/com/netguard/app/MainActivity.kt
+
+      - name: Build Android APK
+        working-directory: project
+        run: |
+          gradle -p android --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetGuard-Professional-Android-APK
+          path: project/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
